@@ -598,12 +598,15 @@ function missShot(): void {
   if (nearMiss || lip < 30) sfx.near()
   else sfx.miss()
   popup(
-    ball.x,
-    ball.y - 18,
-    nearMiss ? 'SO CLOSE!' : 'MISS',
-    nearMiss ? '#ffd36b' : '#c8b9a0',
-    18,
+    195,
+    300,
+    nearMiss || lip < 30 ? 'SO CLOSE!' : 'MISS',
+    nearMiss || lip < 30 ? '#ffd36b' : '#ff8a7a',
+    40,
   )
+  shake = Math.max(shake, 6)
+  flash = 0.18
+  flashColor = '120,20,20'
   mode = 'place'
   resetT = 0.7
   slowmo = 1
@@ -808,6 +811,17 @@ function popup(
   color: string,
   size: number,
 ): void {
+  // stack instead of overlapping when several things happen at once
+  for (let guard = 0; guard < 6; guard++) {
+    const clash = popups.some(
+      q =>
+        q.life > q.max * 0.45 &&
+        Math.abs(q.y - y) < (q.size + size) * 0.55 &&
+        Math.abs(q.x - x) < 90,
+    )
+    if (!clash) break
+    y -= size + 6
+  }
   popups.push({
     x,
     y,
@@ -888,7 +902,7 @@ function tick(now: number): void {
     (mode === 'celebrate' && celebrateT < 0.7)
       ? 1
       : 0
-  zoom += (zoomTarget - zoom) * Math.min(1, raw * 6)
+  zoom += (zoomTarget - zoom) * Math.min(1, raw * 3.2)
   if (mode === 'celebrate') {
     celebrateT += raw
     slowmo = Math.min(1, slowmo + raw)
@@ -2914,7 +2928,7 @@ function drawResult(r: RunResult): void {
     )
     ctx.fill()
   })
-  y += 24
+  y += 30
   if (unlockedNow.length && resultT > 1.3) {
     const sk = skinById(unlockedNow[0]!)
     ctx.save()
