@@ -57,6 +57,7 @@ type Mode =
   | 'result'
   | 'case'
   | 'replay'
+  | 'heat'
 type Pt = {x: number; y: number}
 
 type BestEntry = {shots: number; stars: number; score: number; path: Pt[]}
@@ -1129,6 +1130,19 @@ function handleButton(id: string): void {
     transition(startDemo)
     return
   }
+  if (id === 'howto') {
+    transition(() => loadTable(TUTORIAL_KEY, true))
+    return
+  }
+  if (id === 'heat') {
+    if (board?.heat) mode = 'heat'
+    return
+  }
+  if (id === 'heatback') {
+    mode = 'result'
+    resultT = 3
+    return
+  }
   if (id === 'replay') {
     startReplay()
     return
@@ -1546,6 +1560,29 @@ function draw(): void {
   }
 
   if (mode === 'place' || mode === 'rolling') drawBottomBar()
+  if (mode === 'heat' && board?.heat) {
+    const total = board.heat.counts.reduce((a, c) => a + c[2], 0)
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(40, TABLE_Y + 30, 310, 46, 14)
+    ctx.fillStyle = 'rgba(10,8,6,0.88)'
+    ctx.fill()
+    ctx.strokeStyle = '#ff8a5a'
+    ctx.stroke()
+    ctx.restore()
+    text('WHERE PLAYERS PUT THE BUMPER', 195, TABLE_Y + 46, 12, '#ffd2b8', {
+      weight: '900',
+    })
+    text(
+      `${total} winning first clears today`,
+      195,
+      TABLE_Y + 63,
+      10,
+      '#d7c9a6',
+      {weight: '600'},
+    )
+    button('heatback', 105, BAR_Y + 10, 180, 42, '◀  BACK', 'brass', 15)
+  }
   if (replaying) {
     ctx.save()
     ctx.beginPath()
@@ -1656,6 +1693,7 @@ function drawTable(): void {
     if (!gemHit[i]) drawGem(g, i)
   })
   if (hintShown && layout.witness) drawHint(layout.witness)
+  if (mode === 'heat') drawHeat()
   if (tutorial && mode === 'place' && layout.witness && !coachSnapped)
     drawTarget(layout.witness)
   drawTrail()
@@ -1928,6 +1966,35 @@ function drawGem(g: {x: number; y: number; r: number}, i: number): void {
   ctx.lineWidth = 1
   ctx.stroke()
   ctx.restore()
+}
+
+function drawHeat(): void {
+  const heat = board?.heat
+  if (!heat) return
+  const max = Math.max(1, ...heat.counts.map(c => c[2]))
+  ctx.save()
+  ctx.fillStyle = 'rgba(5,4,8,0.45)'
+  ctx.fillRect(0, 0, TABLE_W, TABLE_H)
+  ctx.restore()
+  for (const [gx, gy, n] of heat.counts) {
+    const k = n / max
+    const x = (gx + 0.5) * heat.cell
+    const y = (gy + 0.5) * heat.cell
+    const pulse = (Math.sin(time * 3 + gx + gy) + 1) / 2
+    glow(
+      x,
+      y,
+      22 + k * 30,
+      k > 0.6 ? '#ffd24a' : '#ff6a3d',
+      0.35 + k * 0.6 + pulse * 0.1,
+    )
+    ctx.beginPath()
+    ctx.arc(x, y, 3 + k * 5, 0, Math.PI * 2)
+    ctx.fillStyle = k > 0.6 ? '#fff3c4' : '#ffb08a'
+    ctx.fill()
+    if (n > 1)
+      text(String(n), x, y - 12 - k * 6, 10, '#fff3c4', {weight: '900'})
+  }
 }
 
 function drawHint(w: Circle): void {
@@ -2264,7 +2331,7 @@ function drawTopHud(): void {
   text(label, 15, 44, 11, '#d7c9a6', {align: 'left', weight: '600'})
   // par slots
   const slots = Math.max(layout.par, shots)
-  const cx = 214
+  const cx = 222
   for (let i = 0; i < slots; i++) {
     const x = cx - ((slots - 1) * 16) / 2 + i * 16
     const used = i < shots
@@ -2281,7 +2348,17 @@ function drawTopHud(): void {
     ctx.lineWidth = 1.2
     ctx.stroke()
   }
-  text(`PAR ${layout.par}`, cx, 36, 10, '#c9a15a', {weight: '800'})
+  text(
+    `PAR ${layout.par}`,
+    cx - ((slots - 1) * 16) / 2 - 12,
+    18.5,
+    10,
+    '#c9a15a',
+    {
+      weight: '800',
+      align: 'right',
+    },
+  )
   // gems
   if (layout.gems.length) {
     const got = gemHit.filter(Boolean).length
@@ -2624,6 +2701,15 @@ function drawTitle(): void {
   )
   buttons.push({id: 'mute', x: 340, y: 4, w: 42, h: 30})
   drawSpeaker(361, 19, !isMuted())
+  buttons.push({id: 'howto', x: 6, y: 4, w: 42, h: 30})
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(26, 19, 11, 0, Math.PI * 2)
+  ctx.strokeStyle = '#e8dcc8'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.restore()
+  text('?', 26, 20, 14, '#e8dcc8', {weight: '900'})
 }
 
 function drawResult(r: RunResult): void {
@@ -2869,17 +2955,35 @@ function drawResult(r: RunResult): void {
     y += 22 + rows.length * 17
   }
   const ts = board?.topShot
-  if (ts && daily) {
-    button(
-      'replay',
-      40,
-      y + 4,
-      310,
-      30,
-      `▶  WATCH #1: u/${ts.username} (${ts.shots} ${ts.shots === 1 ? 'shot' : 'shots'})`,
-      'ghost',
-      11,
-    )
+  const heat = board?.heat?.counts.length ? board.heat : null
+  if (daily && (ts || heat)) {
+    const both = !!ts && !!heat
+    if (ts) {
+      button(
+        'replay',
+        40,
+        y + 4,
+        both ? 150 : 310,
+        30,
+        both
+          ? '▶  WATCH #1 SHOT'
+          : `▶  WATCH #1: u/${ts.username} (${ts.shots} ${ts.shots === 1 ? 'shot' : 'shots'})`,
+        'ghost',
+        11,
+      )
+    }
+    if (heat) {
+      button(
+        'heat',
+        both ? 200 : 40,
+        y + 4,
+        both ? 150 : 310,
+        30,
+        both ? '🔥  WHERE PEOPLE WON' : '🔥  WHERE EVERYONE PUT THEIR BUMPER',
+        'ghost',
+        11,
+      )
+    }
     y += 40
   }
   const by = Math.max(y + 10, top + 470)

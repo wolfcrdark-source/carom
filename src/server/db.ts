@@ -1,5 +1,5 @@
 import {redis} from '@devvit/web/server'
-import type {DailyRsp, LeaderRow, ShotSpot} from '../shared/api.ts'
+import type {DailyRsp, Heat, LeaderRow, ShotSpot} from '../shared/api.ts'
 import {nextUtcDateKey} from '../shared/daily.ts'
 
 type UserState = {streak: number; lastCompleted: string | null}
@@ -14,6 +14,12 @@ function userKey(username: string): string {
 
 function shotKey(dateKey: string, username: string): string {
   return `shot:${dateKey}:${username}`
+}
+
+export const HEAT_CELL = 26
+
+function heatKey(dateKey: string): string {
+  return `heat:${dateKey}`
 }
 
 function validSpot(spot: ShotSpot | undefined): spot is ShotSpot {
@@ -99,6 +105,17 @@ export async function dbGetDaily(
     shots: shots,
     rank: rank === undefined ? undefined : rank + 1,
   }
+  if (shots !== undefined) {
+    const raw = await redis.hGetAll(heatKey(dateKey))
+    const counts: Heat['counts'] = []
+    for (const [field, n] of Object.entries(raw ?? {})) {
+      const [gx, gy] = field.split(',').map(Number)
+      if (Number.isFinite(gx) && Number.isFinite(gy) && Number(n) > 0) {
+        counts.push([gx ?? 0, gy ?? 0, Number(n)])
+      }
+    }
+    if (counts.length) rsp.heat = {cell: HEAT_CELL, counts}
+  }
   return rsp
 }
 
@@ -122,6 +139,13 @@ export async function dbSubmitScore(
   if (prev === undefined || shots < prev) {
     await redis.zAdd(boardKey(dateKey), {member: username, score: shots})
     accepted = true
+    if (validSpot(bumper) && prev === undefined) {
+      await redis.hIncrBy(
+        heatKey(dateKey),
+        `${Math.floor(bumper.x / HEAT_CELL)},${Math.floor(bumper.y / HEAT_CELL)}`,
+        1,
+      )
+    }
     if (validSpot(bumper)) {
       await redis.set(
         shotKey(dateKey, username),

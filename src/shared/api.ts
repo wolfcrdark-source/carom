@@ -8,12 +8,17 @@ export type ShotSpot = {x: number; y: number}
 
 export type TopShot = ShotSpot & {username: string; shots: number}
 
+/** Where everyone's first winning bumper sat: [column, row, count] on a grid of `cell` px. */
+export type Heat = {cell: number; counts: [number, number, number][]}
+
 export type DailyRsp = {
   dateKey: string
   username?: string
   leaderboard: LeaderRow[]
   /** v2: the #1 player's pocketing bumper, for the replay button. */
   topShot?: TopShot
+  /** v2: only sent to players who have already cleared the table, to avoid spoilers. */
+  heat?: Heat
   me?: {shots?: number; rank?: number; streak: number}
 }
 

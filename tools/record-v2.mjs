@@ -14,6 +14,7 @@ const types = {
   '.map': 'application/json',
 }
 const topShots = {}
+const heat = {}
 const server = createServer(async (req, rsp) => {
   const url = new URL(req.url || '/', 'http://127.0.0.1')
   const file =
@@ -28,6 +29,20 @@ const server = createServer(async (req, rsp) => {
       (body ? JSON.parse(body).dateKey : '2026-12-15')
     if (body) {
       const posted = JSON.parse(body)
+      if (posted.bumper) {
+        // pretend a crowd also cleared it nearby
+        const hx = Math.floor(posted.bumper.x / 26)
+        const hy = Math.floor(posted.bumper.y / 26)
+        heat[dateKey] = [
+          [hx, hy, 9],
+          [hx + 1, hy, 4],
+          [hx, hy + 1, 3],
+          [hx - 1, hy - 1, 2],
+          [hx + 3, hy - 4, 5],
+          [hx + 4, hy - 4, 2],
+          [2, 12, 1],
+        ]
+      }
       if (posted.bumper)
         topShots[dateKey] = {
           username: 'banksy_shot',
@@ -48,6 +63,7 @@ const server = createServer(async (req, rsp) => {
         ],
         me: {streak: 4, shots: 2, rank: 2},
         topShot: topShots[dateKey],
+        heat: heat[dateKey] ? {cell: 26, counts: heat[dateKey]} : undefined,
         accepted: true,
       }),
     )

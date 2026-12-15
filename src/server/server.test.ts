@@ -17,6 +17,7 @@ let serverURL: string
 
 const strings = new Map<string, string>()
 const zsets = new Map<string, Map<string, number>>()
+const hashes = new Map<string, Map<string, number>>()
 
 const redisGet = redis.get.bind(redis)
 const redisSet = redis.set.bind(redis)
@@ -24,6 +25,8 @@ const redisZAdd = redis.zAdd.bind(redis)
 const redisZRange = redis.zRange.bind(redis)
 const redisZScore = redis.zScore.bind(redis)
 const redisZRank = redis.zRank.bind(redis)
+const redisHIncrBy = redis.hIncrBy.bind(redis)
+const redisHGetAll = redis.hGetAll.bind(redis)
 
 before(async () => {
   redis.get = async key => strings.get(key)
@@ -47,6 +50,20 @@ before(async () => {
     return rows.slice(from, to < 0 ? undefined : to + 1)
   }
   redis.zScore = async (key, member) => zsets.get(key)?.get(member)
+  redis.hIncrBy = async (key, field, value) => {
+    const h = hashes.get(key) ?? new Map<string, number>()
+    const next = (h.get(field) ?? 0) + value
+    h.set(field, next)
+    hashes.set(key, h)
+    return next
+  }
+  redis.hGetAll = async key =>
+    Object.fromEntries(
+      [...(hashes.get(key) ?? new Map<string, number>())].map(([k, v]) => [
+        k,
+        String(v),
+      ]),
+    )
   redis.zRank = async (key, member) => {
     const rows = await redis.zRange(key, 0, -1, {by: 'rank'})
     const i = rows.findIndex(row => row.member === member)
@@ -80,6 +97,8 @@ after(async () => {
   redis.zRange = redisZRange
   redis.zScore = redisZScore
   redis.zRank = redisZRank
+  redis.hIncrBy = redisHIncrBy
+  redis.hGetAll = redisHGetAll
   if (!server.listening) return
   await new Promise<void>((resolve, reject) => {
     server.close(err => (err ? reject(err) : resolve()))
@@ -89,6 +108,7 @@ after(async () => {
 beforeEach(() => {
   strings.clear()
   zsets.clear()
+  hashes.clear()
 })
 
 test('empty daily board', async () => {
@@ -167,6 +187,7 @@ test('stores the pocketing bumper and returns the top shot', async () => {
     await fetch(`${serverURL}/${Endpoint.GetDaily}?date=2026-11-18`)
   ).json()) as DailyRsp
   assert.equal(daily.topShot?.x, 132)
+  assert.deepEqual(daily.heat, {cell: 26, counts: [[5, 17, 1]]})
 
   // An off-table bumper is ignored, but the score still counts.
   const bad = (await (
