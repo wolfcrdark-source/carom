@@ -29,7 +29,7 @@
         "noMisusedPromises": "error",
         "recommended": true
       },
-      "style": {"noInferrableTypes": "off"},
+      "style": {"noInferrableTypes": "off", "noNonNullAssertion": "off"},
       "suspicious": {"noImplicitAnyLet": "off"}
     }
   },

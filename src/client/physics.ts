@@ -9,10 +9,21 @@ export const FRICTION = 0.95
 export const RAIL_RESTITUTION = 0.84
 export const PIN_RESTITUTION = 0.86
 export const BUMPER_RESTITUTION = 0.97
+export const POP_RESTITUTION = 1.18
+export const POP_MIN_SPEED = 520
+export const PORTAL_R = 17
+export const BOOST_R = 22
+export const BOOST_KICK = 420
+export const GEM_R = 9
 export const STOP_SPEED = 14
 export const LAUNCH_SPEED = 740
 export const POCKET_ENTER = POCKET_R - 1
 export const NEAR_MISS = POCKET_R + BALL_R + 8
+export const MAGNET_RANGE = 72
+export const MAGNET_PULL = 1100
+/** Fixed simulation step. The game and the generator must use the same one. */
+export const SIM_DT = 1 / 120
+export const SIM_MAX_TIME = 7
 
 export type Circle = {x: number; y: number; r: number}
 export type Segment = {x1: number; y1: number; x2: number; y2: number}
@@ -25,12 +36,69 @@ export type Ball = {
   r: number
 }
 
+/** A pin that slides back and forth along a track, timed from launch. */
+export type Mover = {
+  x: number
+  y: number
+  r: number
+  dx: number
+  dy: number
+  period: number
+  phase: number
+}
+export type PortalPair = {a: Circle; b: Circle}
+export type Booster = {x: number; y: number; r: number; angle: number}
+export type Gem = {x: number; y: number; r: number}
+
+export type ModifierId =
+  | 'none'
+  | 'slick'
+  | 'rubber'
+  | 'overdrive'
+  | 'magnet'
+  | 'heavy'
+
+export type Physics = {
+  friction: number
+  railRestitution: number
+  launchSpeed: number
+  magnet: boolean
+}
+
+export function physicsFor(mod: ModifierId): Physics {
+  const base: Physics = {
+    friction: FRICTION,
+    railRestitution: RAIL_RESTITUTION,
+    launchSpeed: LAUNCH_SPEED,
+    magnet: false,
+  }
+  if (mod === 'slick') base.friction = 0.6
+  if (mod === 'rubber') base.railRestitution = 0.95
+  if (mod === 'overdrive') base.launchSpeed = 900
+  if (mod === 'heavy') {
+    base.launchSpeed = 640
+    base.friction = 1.15
+  }
+  if (mod === 'magnet') base.magnet = true
+  return base
+}
+
 export type World = {
   ball: Ball
   bumper: Circle | null
   pins: Circle[]
   walls: Segment[]
   pocket: Circle
+  pops?: Circle[]
+  movers?: Mover[]
+  portals?: PortalPair[]
+  boosters?: Booster[]
+  gems?: Gem[]
+  phys?: Physics
+  /** Runtime state, reset per shot. */
+  t?: number
+  inBoost?: boolean[]
+  gemHit?: boolean[]
 }
 
 export function tableRails(): Segment[] {
@@ -45,6 +113,8 @@ export function tableRails(): Segment[] {
     {x1: l, y1: b, x2: l, y2: t},
   ]
 }
+
+const RAILS = tableRails()
 
 export function innerRect(): {l: number; t: number; r: number; b: number} {
   return {l: MARGIN, t: MARGIN, r: TABLE_W - MARGIN, b: TABLE_H - MARGIN}
@@ -65,6 +135,11 @@ export function inPocket(ball: Ball, pocket: Circle): boolean {
 export function nearPocket(ball: Ball, pocket: Circle): boolean {
   const d = Math.hypot(ball.x - pocket.x, ball.y - pocket.y)
   return d <= NEAR_MISS && d > POCKET_ENTER
+}
+
+export function moverPos(m: Mover, t: number): {x: number; y: number} {
+  const s = Math.sin((t / m.period) * Math.PI * 2 + m.phase)
+  return {x: m.x + m.dx * s, y: m.y + m.dy * s}
 }
 
 function resolveCircle(
@@ -112,26 +187,79 @@ function resolveSegment(
   return resolveCircle(ball, px, py, 0, restitution)
 }
 
-export type StepEvent = 'bumper' | 'pin' | 'rail' | 'wall' | 'pocket' | 'stop'
+export type StepEvent =
+  | 'bumper'
+  | 'pin'
+  | 'rail'
+  | 'wall'
+  | 'pocket'
+  | 'stop'
+  | 'pop'
+  | 'mover'
+  | 'portal'
+  | 'boost'
+  | 'gem'
 
-export function stepWorld(world: World, dt: number): StepEvent[] {
+export type StepInfo = {events: StepEvent[]; gem: number; portal: number}
+
+/** Reset the per-shot runtime state (timer, booster edges). Gems persist. */
+export function beginShot(world: World): void {
+  world.t = 0
+  world.inBoost = (world.boosters ?? []).map(() => false)
+  if (!world.gemHit || world.gemHit.length !== (world.gems ?? []).length) {
+    world.gemHit = (world.gems ?? []).map(() => false)
+  }
+}
+
+export function stepWorldInfo(world: World, dt: number): StepInfo {
   const events: StepEvent[] = []
+  let gemIndex = -1
+  let portalIndex = -1
   const {ball} = world
-  const damp = Math.exp(-FRICTION * dt)
+  const phys = world.phys ?? physicsFor('none')
+  const t = (world.t ?? 0) + dt
+  world.t = t
+  const damp = Math.exp(-phys.friction * dt)
   ball.vx *= damp
   ball.vy *= damp
+  if (phys.magnet) {
+    const dx = world.pocket.x - ball.x
+    const dy = world.pocket.y - ball.y
+    const d = Math.hypot(dx, dy)
+    if (d < MAGNET_RANGE && d > 1) {
+      const k = (1 - d / MAGNET_RANGE) * MAGNET_PULL * dt
+      ball.vx += (dx / d) * k
+      ball.vy += (dy / d) * k
+    }
+  }
   ball.x += ball.vx * dt
   ball.y += ball.vy * dt
 
-  for (const rail of tableRails()) {
-    if (resolveSegment(ball, rail, RAIL_RESTITUTION)) events.push('rail')
+  for (const rail of RAILS) {
+    if (resolveSegment(ball, rail, phys.railRestitution)) events.push('rail')
   }
   for (const wall of world.walls) {
-    if (resolveSegment(ball, wall, RAIL_RESTITUTION)) events.push('wall')
+    if (resolveSegment(ball, wall, phys.railRestitution)) events.push('wall')
   }
   for (const pin of world.pins) {
     if (resolveCircle(ball, pin.x, pin.y, pin.r, PIN_RESTITUTION)) {
       events.push('pin')
+    }
+  }
+  for (const pop of world.pops ?? []) {
+    if (resolveCircle(ball, pop.x, pop.y, pop.r, POP_RESTITUTION)) {
+      const s = speed(ball)
+      if (s > 0 && s < POP_MIN_SPEED) {
+        ball.vx *= POP_MIN_SPEED / s
+        ball.vy *= POP_MIN_SPEED / s
+      }
+      events.push('pop')
+    }
+  }
+  for (const m of world.movers ?? []) {
+    const p = moverPos(m, t)
+    if (resolveCircle(ball, p.x, p.y, m.r, PIN_RESTITUTION)) {
+      events.push('mover')
     }
   }
   if (world.bumper) {
@@ -147,24 +275,68 @@ export function stepWorld(world: World, dt: number): StepEvent[] {
       events.push('bumper')
     }
   }
+  const portals = world.portals ?? []
+  for (let i = 0; i < portals.length; i++) {
+    const pair = portals[i]!
+    for (const [from, to] of [
+      [pair.a, pair.b],
+      [pair.b, pair.a],
+    ] as const) {
+      if (Math.hypot(ball.x - from.x, ball.y - from.y) < from.r - 2) {
+        const s = speed(ball) || 1
+        const off = to.r + ball.r + 2
+        ball.x = to.x + (ball.vx / s) * off
+        ball.y = to.y + (ball.vy / s) * off
+        events.push('portal')
+        portalIndex = i
+        break
+      }
+    }
+    if (portalIndex === i) break
+  }
+  const boosters = world.boosters ?? []
+  if (!world.inBoost) world.inBoost = boosters.map(() => false)
+  for (let i = 0; i < boosters.length; i++) {
+    const b = boosters[i]!
+    const inside = Math.hypot(ball.x - b.x, ball.y - b.y) < b.r
+    if (inside && !world.inBoost[i]) {
+      ball.vx += Math.cos(b.angle) * BOOST_KICK
+      ball.vy += Math.sin(b.angle) * BOOST_KICK
+      events.push('boost')
+    }
+    world.inBoost[i] = inside
+  }
+  const gems = world.gems ?? []
+  if (gems.length) {
+    if (!world.gemHit) world.gemHit = gems.map(() => false)
+    for (let i = 0; i < gems.length; i++) {
+      if (world.gemHit[i]) continue
+      const g = gems[i]!
+      if (Math.hypot(ball.x - g.x, ball.y - g.y) < g.r + ball.r) {
+        world.gemHit[i] = true
+        events.push('gem')
+        gemIndex = i
+      }
+    }
+  }
 
   // Keep the ball inside the rails if a multi-hit nudged it out.
   const box = innerRect()
   if (ball.x < box.l + ball.r) {
     ball.x = box.l + ball.r
-    if (ball.vx < 0) ball.vx *= -RAIL_RESTITUTION
+    if (ball.vx < 0) ball.vx *= -phys.railRestitution
   }
   if (ball.x > box.r - ball.r) {
     ball.x = box.r - ball.r
-    if (ball.vx > 0) ball.vx *= -RAIL_RESTITUTION
+    if (ball.vx > 0) ball.vx *= -phys.railRestitution
   }
   if (ball.y < box.t + ball.r) {
     ball.y = box.t + ball.r
-    if (ball.vy < 0) ball.vy *= -RAIL_RESTITUTION
+    if (ball.vy < 0) ball.vy *= -phys.railRestitution
   }
   if (ball.y > box.b - ball.r) {
     ball.y = box.b - ball.r
-    if (ball.vy > 0) ball.vy *= -RAIL_RESTITUTION
+    if (ball.vy > 0) ball.vy *= -phys.railRestitution
   }
 
   if (inPocket(ball, world.pocket)) events.push('pocket')
@@ -173,23 +345,40 @@ export function stepWorld(world: World, dt: number): StepEvent[] {
     ball.vy = 0
     events.push('stop')
   }
-  return events
+  return {events, gem: gemIndex, portal: portalIndex}
+}
+
+export function stepWorld(world: World, dt: number): StepEvent[] {
+  return stepWorldInfo(world, dt).events
+}
+
+export type ShotSim = {
+  pocketed: boolean
+  closest: number
+  path: {x: number; y: number}[]
+  /** Simulation steps until the pocket (or the stop). */
+  steps: number
+  gems: number[]
 }
 
 export function simulateShot(
   world: World,
-  maxTime = 6,
-  dt = 1 / 90,
-): {pocketed: boolean; closest: number; path: {x: number; y: number}[]} {
+  maxTime = SIM_MAX_TIME,
+  dt = SIM_DT,
+): ShotSim {
   const path: {x: number; y: number}[] = [{x: world.ball.x, y: world.ball.y}]
   let closest = Math.hypot(
     world.ball.x - world.pocket.x,
     world.ball.y - world.pocket.y,
   )
+  const gems: number[] = []
   let t = 0
   let acc = 0
+  let steps = 0
   while (t < maxTime) {
-    const events = stepWorld(world, dt)
+    const info = stepWorldInfo(world, dt)
+    steps++
+    if (info.gem >= 0) gems.push(info.gem)
     t += dt
     acc += dt
     const d = Math.hypot(
@@ -197,24 +386,28 @@ export function simulateShot(
       world.ball.y - world.pocket.y,
     )
     if (d < closest) closest = d
-    if (acc >= 1 / 40) {
+    if (acc >= 1 / 40 || info.events.includes('portal')) {
       path.push({x: world.ball.x, y: world.ball.y})
       acc = 0
     }
-    if (events.includes('pocket')) {
+    if (info.events.includes('pocket')) {
       path.push({x: world.ball.x, y: world.ball.y})
-      return {pocketed: true, closest, path}
+      return {pocketed: true, closest, path, steps, gems}
     }
-    if (events.includes('stop')) break
+    if (info.events.includes('stop')) break
   }
-  return {pocketed: false, closest, path}
+  return {pocketed: false, closest, path, steps, gems}
 }
 
-export function launchBall(ball: Ball, cue: {x: number; y: number}): void {
+export function launchBall(
+  ball: Ball,
+  cue: {x: number; y: number},
+  launchSpeed = LAUNCH_SPEED,
+): void {
   ball.x = cue.x
   ball.y = cue.y
   ball.vx = 0
-  ball.vy = -LAUNCH_SPEED
+  ball.vy = -launchSpeed
 }
 
 export function resetBall(ball: Ball, cue: {x: number; y: number}): void {
@@ -232,12 +425,22 @@ export function circlesOverlap(
   return Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r + pad
 }
 
+export type Obstacles = {
+  pins: Circle[]
+  walls: Segment[]
+  pops?: Circle[]
+  movers?: Mover[]
+  portals?: PortalPair[]
+  boosters?: Booster[]
+}
+
 export function bumperLegal(
   bumper: Circle,
   cue: {x: number; y: number},
   pocket: Circle,
   pins: Circle[],
   walls: Segment[],
+  extra?: Omit<Obstacles, 'pins' | 'walls'>,
 ): boolean {
   const box = innerRect()
   if (
@@ -253,16 +456,38 @@ export function bumperLegal(
   for (const pin of pins) {
     if (circlesOverlap(bumper, pin, 2)) return false
   }
+  for (const pop of extra?.pops ?? []) {
+    if (circlesOverlap(bumper, pop, 2)) return false
+  }
+  for (const pair of extra?.portals ?? []) {
+    if (circlesOverlap(bumper, pair.a, 4)) return false
+    if (circlesOverlap(bumper, pair.b, 4)) return false
+  }
+  for (const b of extra?.boosters ?? []) {
+    if (circlesOverlap(bumper, b, 2)) return false
+  }
+  for (const m of extra?.movers ?? []) {
+    // Keep the whole track clear.
+    const track: Segment = {
+      x1: m.x - m.dx,
+      y1: m.y - m.dy,
+      x2: m.x + m.dx,
+      y2: m.y + m.dy,
+    }
+    if (segDist(bumper, track) < bumper.r + m.r + 2) return false
+  }
   for (const wall of walls) {
-    const sx = wall.x2 - wall.x1
-    const sy = wall.y2 - wall.y1
-    const len2 = sx * sx + sy * sy
-    if (len2 === 0) continue
-    let t = ((bumper.x - wall.x1) * sx + (bumper.y - wall.y1) * sy) / len2
-    t = Math.max(0, Math.min(1, t))
-    const px = wall.x1 + t * sx
-    const py = wall.y1 + t * sy
-    if (Math.hypot(bumper.x - px, bumper.y - py) < bumper.r + 3) return false
+    if (segDist(bumper, wall) < bumper.r + 3) return false
   }
   return true
+}
+
+function segDist(p: {x: number; y: number}, seg: Segment): number {
+  const sx = seg.x2 - seg.x1
+  const sy = seg.y2 - seg.y1
+  const len2 = sx * sx + sy * sy
+  if (len2 === 0) return Math.hypot(p.x - seg.x1, p.y - seg.y1)
+  let t = ((p.x - seg.x1) * sx + (p.y - seg.y1) * sy) / len2
+  t = Math.max(0, Math.min(1, t))
+  return Math.hypot(p.x - (seg.x1 + t * sx), p.y - (seg.y1 + t * sy))
 }

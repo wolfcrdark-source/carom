@@ -7,6 +7,7 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     >
     <title>CAROM</title>
+    <link rel="icon" href="data:,">
     <link rel="modulepreload" href="splash.js">
     <style>
     html,
@@ -14,79 +15,176 @@
       margin: 0;
       width: 100%;
       height: 100%;
-      background: #121820;
+      background: radial-gradient(120% 90% at 50% 30%, #1d1a2e 0%, #0b0910 70%);
       color: #f3ead6;
-      font-family: 'Segoe UI', sans-serif;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
       overflow: hidden;
     }
     main {
       box-sizing: border-box;
-      min-height: 100dvh;
+      height: 100dvh;
       display: grid;
-      place-items: center;
-      padding: 1.25rem;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      gap: 1.1rem;
+      padding: 1rem 1.25rem;
+      max-width: 34rem;
+      margin: 0 auto;
     }
-    .card {
-      width: min(100%, 22rem);
-      text-align: center;
-    }
-    .mark {
-      width: 4.5rem;
-      height: 4.5rem;
-      margin: 0 auto 1rem;
-      border: 2px solid #c9a15a;
-      border-radius: 999px;
-      display: grid;
-      place-items: center;
+    #preview {
+      height: min(78dvh, 26rem);
+      aspect-ratio: 390 / 640;
+      border-radius: 14px;
       box-shadow:
-        inset 0 0 0 7px #121820,
-        inset 0 0 0 9px #c9a15a;
+        0 10px 30px rgba(0, 0, 0, 0.6),
+        0 0 0 2px #c9a15a;
+      animation: float 4s ease-in-out infinite;
     }
-    .dot {
-      width: 1rem;
-      height: 1rem;
-      border-radius: 999px;
-      background: #f6f0e2;
+    .info {
+      min-width: 0;
     }
     h1 {
-      font-family: Palatino, 'Palatino Linotype', Georgia, serif;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      margin: 0 0 0.35rem;
-      font-size: 2rem;
+      font-family:
+        Palatino, 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      margin: 0;
+      font-size: clamp(2.2rem, 11vw, 3.4rem);
+      line-height: 1;
+      background: linear-gradient(
+        180deg,
+        #fff1c4 0%,
+        #e2b45c 45%,
+        #b8822f 55%,
+        #f0cf7e 100%
+      );
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.6))
+        drop-shadow(0 0 18px rgba(255, 180, 70, 0.25));
+    }
+    h1 span {
+      display: inline-block;
+      animation: bob 2.6s ease-in-out infinite;
+    }
+    h1 span:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+    h1 span:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+    h1 span:nth-child(4) {
+      animation-delay: 0.45s;
+    }
+    h1 span:nth-child(5) {
+      animation-delay: 0.6s;
+    }
+    .tag {
+      margin: 0.35rem 0 0.8rem;
+      font-size: 0.7rem;
+      letter-spacing: 0.14em;
+      font-weight: 800;
+      color: #e8d5a8;
     }
     .date {
       color: #c9a15a;
-      font-size: 0.9rem;
-      margin: 0 0 0.75rem;
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      margin: 0 0 0.2rem;
     }
-    p {
-      margin: 0 0 1.25rem;
-      line-height: 1.4;
+    .theme {
+      font-family: Palatino, 'Palatino Linotype', Georgia, serif;
+      font-size: 1.3rem;
+      font-weight: 700;
+      margin: 0 0 0.2rem;
+    }
+    .twist {
+      color: #ff9b8a;
+      font-size: 0.82rem;
+      font-weight: 700;
+      margin: 0 0 0.9rem;
+    }
+    .meta {
       color: #d7c9a6;
+      font-size: 0.8rem;
+      margin: 0.7rem 0 0;
+      min-height: 1em;
     }
     button {
       appearance: none;
-      border: 0;
-      background: #c9a15a;
-      color: #1a120c;
+      border: 1.5px solid #fff3cf;
+      background: linear-gradient(
+        180deg,
+        #fff1c4 0%,
+        #e2b45c 45%,
+        #b8822f 55%,
+        #f0cf7e 100%
+      );
+      color: #2a1708;
       font:
-        600 1rem 'Segoe UI',
+        800 1.05rem system-ui,
+        -apple-system,
+        'Segoe UI',
         sans-serif;
-      padding: 0.7rem 1.6rem;
+      letter-spacing: 0.04em;
+      padding: 0.75rem 2rem;
       border-radius: 999px;
       cursor: pointer;
+      box-shadow:
+        0 4px 0 rgba(0, 0, 0, 0.5),
+        0 0 26px rgba(255, 190, 90, 0.35);
+      animation: pulse 1.8s ease-in-out infinite;
+    }
+    @keyframes bob {
+      50% {
+        transform: translateY(-4px) rotate(-2deg);
+      }
+    }
+    @keyframes float {
+      50% {
+        transform: translateY(-5px) rotate(-1deg);
+      }
+    }
+    @keyframes pulse {
+      50% {
+        box-shadow:
+          0 4px 0 rgba(0, 0, 0, 0.5),
+          0 0 40px rgba(255, 190, 90, 0.6);
+      }
+    }
+    @media (max-width: 330px) {
+      #preview {
+        display: none;
+      }
+      main {
+        grid-template-columns: 1fr;
+        text-align: center;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      h1 span,
+      #preview,
+      button {
+        animation: none;
+      }
     }
     </style>
   </head>
   <body>
     <main>
-      <div class="card">
-        <div class="mark" aria-hidden="true"><div class="dot"></div></div>
-        <h1>CAROM</h1>
-        <p class="date" id="date-label">Today's table</p>
-        <p>Place one bumper. Bank the ball into the pocket.</p>
-        <button id="start-btn" type="button">Play</button>
+      <canvas id="preview" width="390" height="640"></canvas>
+      <div class="info">
+        <h1>
+          <span>C</span><span>A</span><span>R</span><span>O</span><span>M</span>
+        </h1>
+        <p class="tag">ONE BUMPER · ONE TABLE · EVERY DAY</p>
+        <p class="date" id="date-label"></p>
+        <p class="theme" id="theme-label"></p>
+        <p class="twist" id="twist-label"></p>
+        <button id="start-btn" type="button">PLAY ▶</button>
+        <p class="meta" id="meta-label"></p>
       </div>
     </main>
     <script src="splash.js" type="module"></script>

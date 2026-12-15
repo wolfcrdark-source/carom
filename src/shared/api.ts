@@ -15,6 +15,9 @@ export type PostScoreReq = {
   shots: number
   pocketed: boolean
   closest?: number
+  /** v2: stars earned (0-3) and points. Optional and informational. */
+  stars?: number
+  score?: number
 }
 
 export type PostScoreRsp = DailyRsp & {accepted: boolean}

@@ -58,7 +58,7 @@ page.on('requestfailed', req => {
 })
 
 await page.goto(`${origin}/splash.html`, {waitUntil: 'domcontentloaded'})
-const splashTitle = await page.locator('h1').innerText()
+const splashTitle = (await page.locator('h1').textContent())?.replace(/\s+/g, '')
 if (splashTitle !== 'CAROM') throw new Error(`splash title ${splashTitle}`)
 await page.locator('#start-btn').click()
 await page.waitForURL(/game\.html/)
@@ -80,13 +80,15 @@ if (state.mode !== 'result' || !state.pocketed) {
 }
 
 await page.screenshot({
-  path: '/workspace/reddit-hack/shots/fixture-pocketed.png',
+  path: `${new URL('../shots/', import.meta.url).pathname}fixture-pocketed.png`,
 })
 await page.goto(`${origin}/game.html?tutorial=1`, {waitUntil: 'networkidle'})
 await page.waitForFunction(() => window.__carom)
 const tut = await page.evaluate(() => window.__carom.getState())
 if (!tut.tutorial) throw new Error('tutorial did not start')
-await page.screenshot({path: '/workspace/reddit-hack/shots/tutorial.png'})
+await page.screenshot({
+  path: `${new URL('../shots/', import.meta.url).pathname}tutorial.png`,
+})
 
 if (errors.length) {
   console.error('page errors', errors)
