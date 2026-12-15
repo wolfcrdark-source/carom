@@ -24,7 +24,7 @@
       box-sizing: border-box;
       height: 100dvh;
       display: grid;
-      grid-template-columns: auto 1fr;
+      grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
       align-items: center;
       gap: 1.1rem;
       padding: 1rem 1.25rem;
@@ -32,7 +32,10 @@
       margin: 0 auto;
     }
     #preview {
-      height: min(78dvh, 26rem);
+      width: 100%;
+      height: auto;
+      max-height: 82dvh;
+      object-fit: contain;
       aspect-ratio: 390 / 640;
       border-radius: 14px;
       box-shadow:
@@ -47,10 +50,16 @@
       font-family:
         Palatino, 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
       font-weight: 700;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.04em;
       margin: 0;
-      font-size: clamp(2.2rem, 11vw, 3.4rem);
+      font-size: clamp(2rem, 10vw, 3.4rem);
       line-height: 1;
+      filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.6))
+        drop-shadow(0 0 18px rgba(255, 180, 70, 0.25));
+      white-space: nowrap;
+    }
+    h1 span {
+      display: inline-block;
       background: linear-gradient(
         180deg,
         #fff1c4 0%,
@@ -61,11 +70,6 @@
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
-      filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.6))
-        drop-shadow(0 0 18px rgba(255, 180, 70, 0.25));
-    }
-    h1 span {
-      display: inline-block;
       animation: bob 2.6s ease-in-out infinite;
     }
     h1 span:nth-child(2) {
@@ -82,8 +86,8 @@
     }
     .tag {
       margin: 0.35rem 0 0.8rem;
-      font-size: 0.7rem;
-      letter-spacing: 0.14em;
+      font-size: 0.62rem;
+      letter-spacing: 0.1em;
       font-weight: 800;
       color: #e8d5a8;
     }

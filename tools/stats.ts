@@ -1,5 +1,5 @@
-import {generateLayout} from '../src/client/generate.ts'
 import {utcDateKey} from '../src/shared/daily.ts'
+import {generateLayout} from '../src/shared/generate.ts'
 
 for (let i = 0; i < 21; i++) {
   const k = utcDateKey(new Date(Date.UTC(2026, 11, 10 + i)))

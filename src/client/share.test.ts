@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {generateLayout} from './generate.ts'
+import {generateLayout} from '../shared/generate.ts'
 import {golfWord, type RunResult, shareText, starsFor} from './share.ts'
 
 test('stars: pocket, par, gems; a hint caps at two', () => {

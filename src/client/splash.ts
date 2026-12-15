@@ -1,8 +1,8 @@
 import {requestExpandedMode} from '@devvit/web/client'
 import {formatUtcLabel, utcDateKey} from '../shared/daily.ts'
+import {generateLayout, MODIFIERS, THEMES} from '../shared/generate.ts'
+import {TABLE_H, TABLE_W} from '../shared/physics.ts'
 import {fetchDaily} from './fetch.ts'
-import {generateLayout, MODIFIERS, THEMES} from './generate.ts'
-import {TABLE_H, TABLE_W} from './physics.ts'
 
 const startBtn = document.getElementById('start-btn') as HTMLButtonElement
 const dateLabel = document.getElementById('date-label')

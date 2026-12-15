@@ -3,10 +3,17 @@ export type ErrorRsp = {error: string; status: number}
 
 export type LeaderRow = {username: string; shots: number}
 
+/** A pocketing bumper spot. The physics is deterministic, so this replays the whole shot. */
+export type ShotSpot = {x: number; y: number}
+
+export type TopShot = ShotSpot & {username: string; shots: number}
+
 export type DailyRsp = {
   dateKey: string
   username?: string
   leaderboard: LeaderRow[]
+  /** v2: the #1 player's pocketing bumper, for the replay button. */
+  topShot?: TopShot
   me?: {shots?: number; rank?: number; streak: number}
 }
 
@@ -18,6 +25,8 @@ export type PostScoreReq = {
   /** v2: stars earned (0-3) and points. Optional and informational. */
   stars?: number
   score?: number
+  /** v2: where the bumper sat on the pocketing shot. */
+  bumper?: ShotSpot
 }
 
 export type PostScoreRsp = DailyRsp & {accepted: boolean}

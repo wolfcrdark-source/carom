@@ -16,6 +16,7 @@ import {
   type PostScoreRsp,
 } from '../shared/api.ts'
 import {formatUtcLabel, utcDateKey} from '../shared/daily.ts'
+import {generateLayout, MODIFIERS, THEMES} from '../shared/generate.ts'
 import {
   dbGetDaily,
   dbGetDailyPost,
@@ -102,15 +103,27 @@ async function routePostScore(
   const username = await currentUsername()
   if (!username) return {error: 'sign in to post a score', status: 401}
   const req = await readJson<PostScoreReq>(reqMsg)
-  return dbSubmitScore(req.dateKey, username, req.shots, req.pocketed)
+  return dbSubmitScore(
+    req.dateKey,
+    username,
+    req.shots,
+    req.pocketed,
+    req.bumper,
+  )
 }
 
 async function createDailyPost(
   dateKey: string,
 ): Promise<{id: string; url: string}> {
   const label = formatUtcLabel(dateKey).replace(' · UTC', '')
+  const layout = generateLayout(dateKey)
+  const theme = THEMES[layout.theme]
+  const twist =
+    layout.modifier === 'none'
+      ? ''
+      : ` · ${MODIFIERS[layout.modifier].emoji} ${MODIFIERS[layout.modifier].name}`
   const post = await reddit.submitCustomPost({
-    title: `CAROM — ${label}`,
+    title: `CAROM #${layout.puzzleNo} — ${theme.emoji} ${theme.name}${twist} · ${label}`,
     entry: 'default',
     textFallback: {
       text: `CAROM — ${label}. Place one bumper and bank the ball into the pocket.`,

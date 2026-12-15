@@ -1,5 +1,5 @@
 import {redis} from '@devvit/web/server'
-import type {DailyRsp, LeaderRow} from '../shared/api.ts'
+import type {DailyRsp, LeaderRow, ShotSpot} from '../shared/api.ts'
 import {nextUtcDateKey} from '../shared/daily.ts'
 
 type UserState = {streak: number; lastCompleted: string | null}
@@ -10,6 +10,22 @@ function boardKey(dateKey: string): string {
 
 function userKey(username: string): string {
   return `user:${username}`
+}
+
+function shotKey(dateKey: string, username: string): string {
+  return `shot:${dateKey}:${username}`
+}
+
+function validSpot(spot: ShotSpot | undefined): spot is ShotSpot {
+  return (
+    !!spot &&
+    Number.isFinite(spot.x) &&
+    Number.isFinite(spot.y) &&
+    spot.x >= 0 &&
+    spot.x <= 390 &&
+    spot.y >= 0 &&
+    spot.y <= 640
+  )
 }
 
 export function postKey(dateKey: string): string {
@@ -54,6 +70,25 @@ export async function dbGetDaily(
     shots: row.score,
   }))
   const rsp: DailyRsp = {dateKey, leaderboard}
+  const top = leaderboard[0]
+  if (top) {
+    const raw = await redis.get(shotKey(dateKey, top.username))
+    if (raw) {
+      try {
+        const spot = JSON.parse(raw) as ShotSpot
+        if (validSpot(spot)) {
+          rsp.topShot = {
+            username: top.username,
+            shots: top.shots,
+            x: spot.x,
+            y: spot.y,
+          }
+        }
+      } catch {
+        // ignore a bad record
+      }
+    }
+  }
   if (!username) return rsp
   rsp.username = username
   const user = await readUser(username)
@@ -72,6 +107,7 @@ export async function dbSubmitScore(
   username: string,
   shots: number,
   pocketed: boolean,
+  bumper?: ShotSpot,
 ): Promise<DailyRsp & {accepted: boolean}> {
   if (
     !pocketed ||
@@ -86,6 +122,12 @@ export async function dbSubmitScore(
   if (prev === undefined || shots < prev) {
     await redis.zAdd(boardKey(dateKey), {member: username, score: shots})
     accepted = true
+    if (validSpot(bumper)) {
+      await redis.set(
+        shotKey(dateKey, username),
+        JSON.stringify({x: bumper.x, y: bumper.y}),
+      )
+    }
   }
   const user = await readUser(username)
   const updated = nextStreak(user, dateKey)

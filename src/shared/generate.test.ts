@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {utcDateKey} from '../shared/daily.ts'
+import {utcDateKey} from './daily.ts'
 import {
   EASY_FIXTURE_KEY,
   generateLayout,

@@ -140,6 +140,51 @@ test('submit score and keep the best', async () => {
   assert.equal(betterBody.me?.streak, 1)
 })
 
+test('stores the pocketing bumper and returns the top shot', async () => {
+  const req: PostScoreReq = {
+    dateKey: '2026-11-18',
+    shots: 1,
+    pocketed: true,
+    stars: 3,
+    score: 2400,
+    bumper: {x: 132, y: 445},
+  }
+  const body = (await (
+    await fetch(`${serverURL}/${Endpoint.PostScore}`, {
+      body: JSON.stringify(req),
+      headers: {'Content-Type': 'application/json'},
+      method: 'POST',
+    })
+  ).json()) as PostScoreRsp
+  assert.equal(body.accepted, true)
+  assert.deepEqual(body.topShot, {
+    username: 'CTDaRk_Wolf',
+    shots: 1,
+    x: 132,
+    y: 445,
+  })
+  const daily = (await (
+    await fetch(`${serverURL}/${Endpoint.GetDaily}?date=2026-11-18`)
+  ).json()) as DailyRsp
+  assert.equal(daily.topShot?.x, 132)
+
+  // An off-table bumper is ignored, but the score still counts.
+  const bad = (await (
+    await fetch(`${serverURL}/${Endpoint.PostScore}`, {
+      body: JSON.stringify({
+        dateKey: '2026-11-19',
+        shots: 2,
+        pocketed: true,
+        bumper: {x: 9999, y: -4},
+      }),
+      headers: {'Content-Type': 'application/json'},
+      method: 'POST',
+    })
+  ).json()) as PostScoreRsp
+  assert.equal(bad.accepted, true)
+  assert.equal(bad.topShot, undefined)
+})
+
 test('rejects a miss', async () => {
   const rsp = await fetch(`${serverURL}/${Endpoint.PostScore}`, {
     body: JSON.stringify({dateKey: '2026-11-18', shots: 2, pocketed: false}),

@@ -1,4 +1,4 @@
-import {hashString, mulberry32} from '../shared/daily.ts'
+import {hashString, mulberry32} from './daily.ts'
 import {
   BALL_R,
   BOOST_R,

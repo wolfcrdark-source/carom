@@ -1,7 +1,5 @@
 import type {DailyRsp} from '../shared/api.ts'
 import {formatUtcLabel, utcDateKey} from '../shared/daily.ts'
-import {isMuted, setMuted, sfx, unlockAudio} from './audio.ts'
-import {fetchDaily, fetchPostScore} from './fetch.ts'
 import {
   bumperOk,
   EASY_FIXTURE_KEY,
@@ -12,7 +10,7 @@ import {
   simulateBumper,
   THEMES,
   TUTORIAL_KEY,
-} from './generate.ts'
+} from '../shared/generate.ts'
 import {
   BALL_R,
   type Ball,
@@ -30,7 +28,9 @@ import {
   TABLE_H,
   TABLE_W,
   type World,
-} from './physics.ts'
+} from '../shared/physics.ts'
+import {isMuted, setMuted, sfx, unlockAudio} from './audio.ts'
+import {fetchDaily, fetchPostScore} from './fetch.ts'
 import {
   golfWord,
   type RunResult,
@@ -45,8 +45,18 @@ const VIEW_W = 390
 const VIEW_H = 760
 const TABLE_Y = 60
 const BAR_Y = TABLE_Y + TABLE_H
+const HERO_S = 0.6
+const HERO_X = (VIEW_W - TABLE_W * HERO_S) / 2
+const HERO_Y = 128
 
-type Mode = 'title' | 'place' | 'rolling' | 'celebrate' | 'result' | 'case'
+type Mode =
+  | 'title'
+  | 'place'
+  | 'rolling'
+  | 'celebrate'
+  | 'result'
+  | 'case'
+  | 'replay'
 type Pt = {x: number; y: number}
 
 type BestEntry = {shots: number; stars: number; score: number; path: Pt[]}
@@ -198,6 +208,10 @@ let copyMsg = ''
 let copyUntil = 0
 let resetT = 0
 let missText = ''
+let replaying: {username: string; shots: number} | null = null
+let replayT = 0
+let savedBumper: Circle | null = null
+let winBumper: Circle | null = null
 
 // ---------- fx state ----------
 type Particle = {
@@ -486,7 +500,7 @@ function step(): void {
       burst(ball.x, ball.y, 14, '#ffd84a', 200, 'shard')
       popup(ball.x, ball.y - 22, label, '#ffe066', 18)
     } else if (ev === 'gem' && info.gem >= 0) {
-      gemHit[info.gem] = true
+      if (!replaying) gemHit[info.gem] = true
       const got = gemHit.filter(Boolean).length
       sfx.gem(got)
       hitStop = 0.06
@@ -498,11 +512,57 @@ function step(): void {
       sfx.rail()
     }
   }
+  if (
+    replaying &&
+    (info.events.includes('pocket') ||
+      info.events.includes('stop') ||
+      shotT > SIM_MAX_TIME)
+  ) {
+    endReplay(info.events.includes('pocket'))
+    return
+  }
   if (info.events.includes('pocket')) {
     finishPocket()
     return
   }
   if (info.events.includes('stop') || shotT > SIM_MAX_TIME) missShot()
+}
+
+function startReplay(): void {
+  const top = board?.topShot
+  if (!top || mode !== 'result') return
+  savedBumper = {...bumper}
+  replaying = {username: top.username, shots: top.shots}
+  bumper = {x: top.x, y: top.y, r: BUMPER_R}
+  world = makeWorld(layout, bumper)
+  world.gemHit = layout.gems.map(() => false)
+  ball = world.ball
+  beginShot(world)
+  launchBall(ball, layout.cue, world.phys?.launchSpeed)
+  const pre = simulateBumper(layout, bumper)
+  willPocket = pre.pocketed
+  pocketStep = pre.steps
+  simSteps = 0
+  shotT = 0
+  chips = 0
+  mult = 1
+  combo = 0
+  slowmo = 1
+  path = [{x: ball.x, y: ball.y}]
+  mode = 'rolling'
+  sfx.launch()
+}
+
+function endReplay(pocketed: boolean): void {
+  if (pocketed) {
+    sfx.pocket()
+    burst(layout.pocket.x, layout.pocket.y, 34, '#ffe7a8', 240, 'star')
+    shake = 10
+    flash = 0.4
+  }
+  slowmo = 1
+  mode = 'replay'
+  replayT = 1.6
 }
 
 function markGlow(kind: string, near: Pt): void {
@@ -549,6 +609,7 @@ function missShot(): void {
 function finishPocket(): void {
   const lip = 0
   shotLog.push({pocketed: true, lip})
+  winBumper = {...bumper}
   lastShot = path.slice()
   mode = 'celebrate'
   celebrateT = 0
@@ -679,6 +740,7 @@ function submitBoard(
     closest,
     stars,
     score,
+    bumper: winBumper ? {x: winBumper.x, y: winBumper.y} : undefined,
   }).then(data => {
     if (!data || layout.dateKey !== dateKey) return
     board = data
@@ -834,6 +896,21 @@ function tick(now: number): void {
       confetti()
       sfx.fanfare()
       if (unlockedNow.length) setTimeout(() => sfx.unlock(), 1300)
+    }
+  }
+  if (mode === 'replay') {
+    replayT -= raw
+    if (replayT <= 0) {
+      if (savedBumper) bumper = savedBumper
+      world = makeWorld(layout, bumper)
+      world.gemHit = gemHit.slice()
+      ball = world.ball
+      ball.x = layout.pocket.x
+      ball.y = layout.pocket.y
+      replaying = null
+      path = lastShot.slice()
+      mode = 'result'
+      resultT = 3
     }
   }
   if (mode === 'result' && result) {
@@ -1049,6 +1126,10 @@ function handleButton(id: string): void {
   }
   if (id === 'menu') {
     transition(startDemo)
+    return
+  }
+  if (id === 'replay') {
+    startReplay()
     return
   }
   if (id === 'hint') {
@@ -1390,9 +1471,13 @@ function draw(): void {
 
   if (mode !== 'title' && mode !== 'case') drawTopHud()
 
-  // table layer
+  // table layer (shrunk into a hero card on the title screen)
   ctx.save()
-  ctx.translate(0, TABLE_Y)
+  const hero = mode === 'title' || (mode === 'case' && prevMode === 'title')
+  if (hero) {
+    ctx.translate(HERO_X, HERO_Y)
+    ctx.scale(HERO_S, HERO_S)
+  } else ctx.translate(0, TABLE_Y)
   drawFrame()
   ctx.save()
   ctx.beginPath()
@@ -1433,6 +1518,19 @@ function draw(): void {
   }
 
   if (mode === 'place' || mode === 'rolling') drawBottomBar()
+  if (replaying) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(70, TABLE_Y + 34, 250, 30, 15)
+    ctx.fillStyle = 'rgba(10,8,6,0.85)'
+    ctx.fill()
+    ctx.strokeStyle = '#ffd54a'
+    ctx.stroke()
+    ctx.restore()
+    text(`REPLAY · u/${replaying.username}`, 195, TABLE_Y + 50, 13, '#ffe7a8', {
+      weight: '900',
+    })
+  }
   if (mode === 'place' && introT > 0) drawIntro()
   if (mode === 'title') drawTitle()
   if (mode === 'result' && result) drawResult(result)
@@ -2367,42 +2465,36 @@ function drawIntro(): void {
 }
 
 function drawTitle(): void {
-  ctx.save()
-  const g = ctx.createLinearGradient(0, 0, 0, VIEW_H)
-  g.addColorStop(0, 'rgba(6,5,9,0.88)')
-  g.addColorStop(0.45, 'rgba(6,5,9,0.35)')
-  g.addColorStop(1, 'rgba(6,5,9,0.92)')
-  ctx.fillStyle = g
-  ctx.fillRect(-200, -200, VIEW_W + 400, VIEW_H + 400)
-  ctx.restore()
+  // soft spotlight on the hero table
+  glow(195, HERO_Y + 190, 230, '#ffcf6b', 0.12)
   // animated logo
   const letters = 'CAROM'.split('')
   ctx.save()
-  ctx.font = `700 70px ${SERIF}`
+  ctx.font = `700 64px ${SERIF}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   const total = letters.reduce((s, l) => s + ctx.measureText(l).width + 4, 0)
   let x = 195 - total / 2
-  glow(195, 112, 170, '#ffb347', 0.25 + Math.sin(time * 2) * 0.06)
-  letters.forEach((l, i) => {
+  glow(195, 60, 160, '#ffb347', 0.22 + Math.sin(time * 2) * 0.06)
+  for (const [i, l] of letters.entries()) {
     const w = ctx.measureText(l).width
-    const bob = Math.sin(time * 2.4 + i * 0.7) * 5
+    const bob = Math.sin(time * 2.4 + i * 0.7) * 4
     const rot = Math.sin(time * 1.7 + i) * 0.05
     ctx.save()
-    ctx.translate(x + w / 2, 110 + bob)
+    ctx.translate(x + w / 2, 60 + bob)
     ctx.rotate(rot)
     ctx.fillStyle = 'rgba(0,0,0,0.6)'
     ctx.fillText(l, 3, 5)
-    ctx.fillStyle = brassGrad(-32, 32)
+    ctx.fillStyle = brassGrad(-30, 30)
     ctx.fillText(l, 0, 0)
     ctx.lineWidth = 1
     ctx.strokeStyle = 'rgba(255,248,220,0.7)'
     ctx.strokeText(l, 0, 0)
     ctx.restore()
     x += w + 4
-  })
+  }
   ctx.restore()
-  text('ONE BUMPER · ONE TABLE · EVERY DAY', 195, 160, 11, '#e8d5a8', {
+  text('ONE BUMPER · ONE TABLE · EVERY DAY', 195, 106, 11, '#e8d5a8', {
     weight: '800',
   })
   // today card
@@ -2412,8 +2504,8 @@ function drawTitle(): void {
   const mod = MODIFIERS[today.modifier]
   ctx.save()
   ctx.beginPath()
-  ctx.roundRect(40, 432, 310, 112, 16)
-  ctx.fillStyle = 'rgba(20,15,11,0.9)'
+  ctx.roundRect(30, 530, 330, 84, 16)
+  ctx.fillStyle = 'rgba(20,15,11,0.92)'
   ctx.fill()
   ctx.strokeStyle = 'rgba(226,180,92,0.7)'
   ctx.lineWidth = 1.5
@@ -2422,62 +2514,54 @@ function drawTitle(): void {
   text(
     `TODAY'S TABLE #${today.puzzleNo} · ${formatUtcLabel(key)}`,
     195,
-    452,
+    548,
     11,
     '#c9a15a',
     {weight: '900'},
   )
-  text(`${theme.emoji}  ${theme.name}`, 195, 478, 21, '#f3ead6', {
+  text(`${theme.emoji}  ${theme.name}`, 195, 572, 20, '#f3ead6', {
     font: SERIF,
     weight: '700',
   })
+  const done = save.best[key]
   const twist =
     today.modifier !== 'none' ? `Twist: ${mod.emoji} ${mod.name}  ·  ` : ''
-  text(`${twist}Par ${today.par}`, 195, 503, 12, '#ff9b8a', {weight: '700'})
-  const done = save.best[key]
   if (done) {
     for (let i = 0; i < 3; i++)
       star(
-        165 + i * 30,
-        526,
-        10,
+        150 + i * 22,
+        597,
+        8,
         i < done.stars ? '#ffd54a' : 'rgba(255,255,255,0.12)',
       )
-    text(`next in ${countdown()}`, 290, 526, 10, '#d7c9a6', {weight: '600'})
+    text(`next in ${countdown()}`, 250, 597, 10, '#d7c9a6', {weight: '600'})
   } else {
-    text('New table every day at 00:00 UTC', 195, 526, 10, '#d7c9a6', {
-      weight: '600',
-    })
+    text(`${twist}Par ${today.par}`, 195, 597, 12, '#ff9b8a', {weight: '700'})
   }
   const pulse = (Math.sin(time * 4) + 1) / 2
-  glow(195, 584, 120 + pulse * 10, '#ffcf6b', 0.25)
+  glow(195, 648, 120 + pulse * 10, '#ffcf6b', 0.25)
   button(
     'play',
     85,
-    562,
+    624,
     220,
-    50,
+    48,
     done
-      ? 'PLAY AGAIN'
+      ? 'PLAY AGAIN  ▶'
       : !save.seenTutorial && !queryParam('skipTutorial')
         ? 'PLAY  ▶'
         : 'PLAY TODAY  ▶',
     'brass',
     19,
   )
-  button('practice', 40, 626, 150, 38, 'PRACTICE', 'dark', 13)
-  button('case', 200, 626, 150, 38, 'CUE CASE', 'dark', 13)
+  button('practice', 30, 682, 160, 36, 'PRACTICE', 'dark', 13)
+  button('case', 200, 682, 160, 36, 'CUE CASE', 'dark', 13)
   const st = stats()
   const streak = save.streak
   text(
-    (streak > 0 ? `🔥 ${streak} day streak   ` : '') +
-      '★ ' +
-      st.stars +
-      ' stars   ' +
-      skinById(save.skin).name +
-      ' ball',
+    `${streak > 0 ? `🔥 ${streak} day streak   ` : ''}★ ${st.stars} stars   ${skinById(save.skin).name} ball`,
     195,
-    690,
+    740,
     11,
     '#d7c9a6',
     {weight: '600'},
@@ -2728,6 +2812,20 @@ function drawResult(r: RunResult): void {
     })
     y += 22 + rows.length * 17
   }
+  const ts = board?.topShot
+  if (ts && daily) {
+    button(
+      'replay',
+      40,
+      y + 4,
+      310,
+      30,
+      `▶  WATCH #1: u/${ts.username} (${ts.shots} ${ts.shots === 1 ? 'shot' : 'shots'})`,
+      'ghost',
+      11,
+    )
+    y += 40
+  }
   const by = Math.max(y + 10, top + 470)
   button(
     'copy',
@@ -2884,6 +2982,8 @@ export type CaromApi = {
   useWitness: () => boolean
   start: () => void
   openCase: () => void
+  /** Button rectangles in CSS pixels, for tests and recordings. */
+  buttons: () => {id: string; x: number; y: number}[]
 }
 
 function ensurePlaying(): void {
@@ -2939,6 +3039,14 @@ function api(): CaromApi {
     },
     start: () => handleButton('play'),
     openCase: () => handleButton('case'),
+    buttons: () => {
+      const rect = canvas.getBoundingClientRect()
+      return buttons.map(b => ({
+        id: b.id,
+        x: rect.left + viewOx + (b.x + b.w / 2) * viewScale,
+        y: rect.top + viewOy + (b.y + b.h / 2) * viewScale,
+      }))
+    },
   }
 }
 

@@ -58,7 +58,10 @@ page.on('requestfailed', req => {
 })
 
 await page.goto(`${origin}/splash.html`, {waitUntil: 'domcontentloaded'})
-const splashTitle = (await page.locator('h1').textContent())?.replace(/\s+/g, '')
+const splashTitle = (await page.locator('h1').textContent())?.replace(
+  /\s+/g,
+  '',
+)
 if (splashTitle !== 'CAROM') throw new Error(`splash title ${splashTitle}`)
 await page.locator('#start-btn').click()
 await page.waitForURL(/game\.html/)

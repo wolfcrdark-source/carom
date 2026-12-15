@@ -1,5 +1,10 @@
 import {formatUtcLabel} from '../shared/daily.ts'
-import {type Layout, MODIFIERS, THEMES, TUTORIAL_KEY} from './generate.ts'
+import {
+  type Layout,
+  MODIFIERS,
+  THEMES,
+  TUTORIAL_KEY,
+} from '../shared/generate.ts'
 
 export type ShotLog = {pocketed: boolean; lip: number}
 

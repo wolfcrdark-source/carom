@@ -4,3 +4,4 @@
 /.env
 /video/*.webm
 /video/raw/
+shots/video-raw/

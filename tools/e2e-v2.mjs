@@ -11,17 +11,32 @@ const types = {
   '.js': 'text/javascript; charset=utf-8',
   '.map': 'application/json',
 }
+const topShots = {}
 const server = createServer(async (req, rsp) => {
   const url = new URL(req.url || '/', 'http://127.0.0.1')
   const file =
     url.pathname === '/' ? '/splash.html' : decodeURIComponent(url.pathname)
   if (file.includes('..')) return rsp.writeHead(400).end()
   if (file.startsWith('/api/')) {
-    // local mock of the Devvit server so the board renders
+    // Local stand-in for the Devvit server: same response shape, remembers the posted bumper.
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const dateKey =
+      url.searchParams.get('date') ||
+      (body ? JSON.parse(body).dateKey : '2026-12-15')
+    if (body) {
+      const posted = JSON.parse(body)
+      if (posted.bumper)
+        topShots[dateKey] = {
+          username: 'banksy_shot',
+          shots: 1,
+          ...posted.bumper,
+        }
+    }
     rsp.writeHead(200, {'Content-Type': 'application/json'})
     return rsp.end(
       JSON.stringify({
-        dateKey: url.searchParams.get('date') || '2026-12-15',
+        dateKey,
         username: 'CTDaRk_Wolf',
         leaderboard: [
           {username: 'banksy_shot', shots: 1},
@@ -30,6 +45,7 @@ const server = createServer(async (req, rsp) => {
           {username: 'pocket_rocket', shots: 3},
         ],
         me: {streak: 4, shots: 2, rank: 2},
+        topShot: topShots[dateKey],
         accepted: true,
       }),
     )
@@ -204,6 +220,23 @@ async function run(viewport, tag) {
         ' pts',
     )
     if (day === days[0]) results.push(`share text:\n${s.share}`)
+    if (day === days[0]) {
+      // Replay the #1 player's shot (the mock server echoes the posted bumper back as topShot).
+      await page.evaluate(() => window.__carom.waitUntilSettled())
+      const btn = (await page.evaluate(() => window.__carom.buttons())).find(
+        b => b.id === 'replay',
+      )
+      if (!btn) throw new Error(`${tag} no replay button`)
+      await page.mouse.click(btn.x, btn.y)
+      await page.waitForTimeout(700)
+      await page.screenshot({path: `${shots}${tag}-12-replay.png`})
+      await page.waitForFunction(
+        () => window.__carom.getState().mode === 'result',
+        null,
+        {timeout: 15000},
+      )
+      results.push(`${tag} replay of the top shot ok`)
+    }
   }
   await page.evaluate(() => window.__carom.openCase())
   await page.waitForTimeout(900)
