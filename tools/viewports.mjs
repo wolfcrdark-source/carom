@@ -50,6 +50,13 @@ for (const [w, h] of [
   await page.screenshot({path: `${out}game-${w}x${h}.png`})
   await page.close()
 }
+{
+  const page = await browser.newPage({viewport: {width: 390, height: 760}})
+  await page.goto('http://127.0.0.1:4197/game.html')
+  await page.waitForTimeout(2500)
+  await page.screenshot({path: `${out}title-390x760.png`})
+  await page.close()
+}
 await browser.close()
 server.close()
 console.log('ok')

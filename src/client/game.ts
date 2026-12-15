@@ -9,7 +9,9 @@ import {
   makeWorld,
   simulateBumper,
   THEMES,
+  type ThemeId,
   TUTORIAL_KEY,
+  themeFor,
 } from '../shared/generate.ts'
 import {
   BALL_R,
@@ -45,9 +47,9 @@ const VIEW_W = 390
 const VIEW_H = 760
 const TABLE_Y = 60
 const BAR_Y = TABLE_Y + TABLE_H
-const HERO_S = 0.6
+const HERO_S = 0.56
 const HERO_X = (VIEW_W - TABLE_W * HERO_S) / 2
-const HERO_Y = 128
+const HERO_Y = 124
 
 type Mode =
   | 'title'
@@ -2633,6 +2635,7 @@ function drawTitle(): void {
   // today card
   const key = utcDateKey()
   const today = generateLayout(key)
+  drawWeekStrip(key)
   const theme = THEMES[today.theme]
   const mod = MODIFIERS[today.modifier]
   ctx.save()
@@ -2710,6 +2713,48 @@ function drawTitle(): void {
   ctx.stroke()
   ctx.restore()
   text('?', 26, 20, 14, '#e8dcc8', {weight: '900'})
+}
+
+function drawWeekStrip(key: string): void {
+  const order: ThemeId[] = [
+    'classic',
+    'pop',
+    'portal',
+    'boost',
+    'mover',
+    'carnival',
+    'drift',
+  ]
+  const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+  const cur = themeFor(key)
+  const y = 506
+  for (let i = 0; i < 7; i++) {
+    const id = order[i]!
+    const th = THEMES[id]
+    const x = 195 + (i - 3) * 44
+    const on = id === cur
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(x - 19, y - 12, 38, 24, 12)
+    ctx.fillStyle = on
+      ? `hsla(${th.hue},70%,55%,0.35)`
+      : 'rgba(255,255,255,0.05)'
+    ctx.fill()
+    ctx.strokeStyle = on ? '#ffd54a' : 'rgba(226,180,92,0.25)'
+    ctx.lineWidth = on ? 1.5 : 1
+    ctx.stroke()
+    ctx.restore()
+    text(
+      `${days[i]} ${th.emoji}`,
+      x,
+      y + 1,
+      11,
+      on ? '#fff' : 'rgba(243,234,214,0.55)',
+      {
+        weight: '800',
+      },
+    )
+  }
 }
 
 function drawResult(r: RunResult): void {
