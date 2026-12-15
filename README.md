@@ -1,5 +1,7 @@
 # CAROM
 
+> **Branch `v2-redesign`:** the full redesign (weekday mechanics, daily twists, stars and gems, Peggle-style slow-mo, Balatro scoring, Wordle share grid, top-shot replays, Cue Case collection). See [design-v2.md](./design-v2.md). The hackathon submission is on `main`.
+
 A daily bank-shot puzzle for [Reddit's Game of the Day Hackathon](https://redditgameofday2026.devpost.com/).
 
 Each UTC day, everyone on Reddit gets the same table. The cue ball always launches straight up. You place **one brass bumper**, then Launch, and try to bank the ball into the pocket in as few shots as possible. Par is usually 2 or 3.

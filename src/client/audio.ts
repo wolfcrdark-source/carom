@@ -214,3 +214,91 @@ export const sfx = {
   },
   whoosh: () => noise(0.35, {gain: 0.06, from: 600, to: 2400, q: 1.2}),
 }
+
+// ---------- lounge loop: brushed hats, soft kick, walking bass, Rhodes-ish chords ----------
+const CHORDS: number[][] = [
+  [50, 53, 57, 60], // Dm7
+  [43, 47, 50, 53], // G7
+  [48, 52, 55, 59], // Cmaj7
+  [45, 49, 52, 55], // A7
+]
+const WALK: number[][] = [
+  [38, 41, 45, 44],
+  [43, 41, 40, 38],
+  [36, 40, 43, 44],
+  [45, 43, 41, 40],
+]
+const midi = (n: number) => 440 * 2 ** ((n - 69) / 12)
+let musicTimer: number | undefined
+let nextBeat = 0
+let beat = 0
+let musicGain: GainNode | null = null
+
+function musicTone(
+  freq: number,
+  at: number,
+  dur: number,
+  type: OscillatorType,
+  gain: number,
+): void {
+  if (!ctx || !musicGain) return
+  const osc = ctx.createOscillator()
+  const g = ctx.createGain()
+  osc.type = type
+  osc.frequency.setValueAtTime(freq, at)
+  g.gain.setValueAtTime(0.0001, at)
+  g.gain.linearRampToValueAtTime(gain, at + 0.012)
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur)
+  osc.connect(g)
+  g.connect(musicGain)
+  osc.start(at)
+  osc.stop(at + dur + 0.05)
+}
+
+function musicNoise(at: number, dur: number, gain: number, freq: number): void {
+  if (!ctx || !musicGain || !noiseBuf) return
+  const src = ctx.createBufferSource()
+  src.buffer = noiseBuf
+  const f = ctx.createBiquadFilter()
+  f.type = 'highpass'
+  f.frequency.value = freq
+  const g = ctx.createGain()
+  g.gain.setValueAtTime(gain, at)
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur)
+  src.connect(f)
+  f.connect(g)
+  g.connect(musicGain)
+  src.start(at, Math.random() * 0.5)
+  src.stop(at + dur + 0.02)
+}
+
+export function startMusic(): void {
+  if (!ctx || !master || musicTimer !== undefined) return
+  musicGain = ctx.createGain()
+  musicGain.gain.value = 0.55
+  musicGain.connect(master)
+  if (wet) musicGain.connect(wet)
+  nextBeat = ctx.currentTime + 0.1
+  const spb = 60 / 92
+  musicTimer = window.setInterval(() => {
+    if (!ctx) return
+    while (nextBeat < ctx.currentTime + 0.25) {
+      const bar = Math.floor(beat / 4) % 4
+      const b = beat % 4
+      const t = nextBeat
+      if (!muted) {
+        musicTone(midi(WALK[bar]![b]!), t, spb * 0.9, 'triangle', 0.05)
+        if (b === 0 || b === 2) musicTone(55, t, 0.18, 'sine', 0.06)
+        musicNoise(t, 0.05, 0.018, 7000)
+        musicNoise(t + spb * 0.66, 0.04, 0.012, 7000)
+        if (b === 0 || (b === 2 && bar % 2 === 1)) {
+          const at = t + (b === 2 ? spb * 0.66 : 0)
+          for (const n of CHORDS[bar]!)
+            musicTone(midi(n + 12), at, spb * 1.6, 'sine', 0.012)
+        }
+      }
+      nextBeat += spb
+      beat++
+    }
+  }, 90)
+}

@@ -29,7 +29,7 @@ import {
   TABLE_W,
   type World,
 } from '../shared/physics.ts'
-import {isMuted, setMuted, sfx, unlockAudio} from './audio.ts'
+import {isMuted, setMuted, sfx, startMusic, unlockAudio} from './audio.ts'
 import {fetchDaily, fetchPostScore} from './fetch.ts'
 import {
   golfWord,
@@ -161,7 +161,7 @@ function stats(): SkinStats {
 const canvas = document.querySelector('#table') as HTMLCanvasElement
 const maybeCtx = canvas.getContext('2d')
 if (!maybeCtx) throw new Error('canvas')
-const ctx: CanvasRenderingContext2D = maybeCtx
+let ctx: CanvasRenderingContext2D = maybeCtx
 
 const save = loadSave()
 setMuted(save.mute)
@@ -1040,6 +1040,7 @@ function hitButton(p: Pt): string | null {
 function onPointerDown(ev: PointerEvent): void {
   ev.preventDefault()
   unlockAudio()
+  startMusic()
   const p = toView(ev.clientX, ev.clientY)
   const id = hitButton(p)
   if (id) {
@@ -1203,6 +1204,7 @@ function handleButton(id: string): void {
 
 window.addEventListener('keydown', ev => {
   unlockAudio()
+  startMusic()
   if (ev.code === 'Space' || ev.code === 'Enter') {
     ev.preventDefault()
     if (mode === 'title') handleButton('play')
@@ -1267,13 +1269,16 @@ function glow(x: number, y: number, r: number, color: string, alpha = 1): void {
   ctx.restore()
 }
 
-let feltTex: {hue: number; canvas: HTMLCanvasElement} | null = null
+let feltTex: {hue: number; res: number; canvas: HTMLCanvasElement} | null = null
+let RES = 2
 function felt(hue: number): HTMLCanvasElement {
-  if (feltTex && feltTex.hue === hue) return feltTex.canvas
+  if (feltTex && feltTex.hue === hue && feltTex.res === RES)
+    return feltTex.canvas
   const c = document.createElement('canvas')
-  c.width = TABLE_W
-  c.height = TABLE_H
+  c.width = TABLE_W * RES
+  c.height = TABLE_H * RES
   const g = c.getContext('2d')!
+  g.scale(RES, RES)
   const grad = g.createRadialGradient(195, 300, 30, 195, 320, 380)
   grad.addColorStop(0, `hsl(${hue},42%,24%)`)
   grad.addColorStop(0.6, `hsl(${hue},45%,14%)`)
@@ -1305,7 +1310,7 @@ function felt(hue: number): HTMLCanvasElement {
     g.arc(195, 320, r, 0, Math.PI * 2)
     g.stroke()
   }
-  feltTex = {hue, canvas: c}
+  feltTex = {hue, res: RES, canvas: c}
   return c
 }
 
@@ -1428,15 +1433,8 @@ const motes = Array.from({length: 46}, (_, i) => ({
   v: 0.004 + ((i * 7) % 5) / 900,
 }))
 
-// ---------- main draw ----------
-function draw(): void {
-  buttons.length = 0
-  const dpr =
-    canvas.width / (parseFloat(canvas.style.width) || window.innerWidth || 1)
-  const cssW = parseFloat(canvas.style.width) || window.innerWidth
-  const cssH = parseFloat(canvas.style.height) || window.innerHeight
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  const hue = THEMES[layout.theme].hue
+let bgTex: {key: string; canvas: HTMLCanvasElement} | null = null
+function paintBg(cssW: number, cssH: number, hue: number): void {
   const bg = ctx.createRadialGradient(
     cssW / 2,
     cssH * 0.4,
@@ -1449,6 +1447,36 @@ function draw(): void {
   bg.addColorStop(1, '#07060a')
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, cssW, cssH)
+}
+
+// ---------- main draw ----------
+function draw(): void {
+  buttons.length = 0
+  const dpr =
+    canvas.width / (parseFloat(canvas.style.width) || window.innerWidth || 1)
+  const cssW = parseFloat(canvas.style.width) || window.innerWidth
+  const cssH = parseFloat(canvas.style.height) || window.innerHeight
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  const hue = THEMES[layout.theme].hue
+  RES = Math.min(
+    3,
+    Math.max(1, Math.ceil(dpr * Math.min(cssW / VIEW_W, cssH / VIEW_H))),
+  )
+  const bgKey = `${canvas.width}x${canvas.height}:${hue}`
+  if (!bgTex || bgTex.key !== bgKey) {
+    const c = document.createElement('canvas')
+    c.width = canvas.width
+    c.height = canvas.height
+    const real = ctx
+    ctx = c.getContext('2d')!
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    paintBg(cssW, cssH, hue)
+    ctx = real
+    bgTex = {key: bgKey, canvas: c}
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.drawImage(bgTex.canvas, 0, 0)
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   for (const m of motes) {
     const y = ((m.y - time * m.v + 10) % 1) * cssH
     ctx.fillStyle = `rgba(240,210,150,${0.08 + 0.06 * Math.sin(time + m.x * 9)})`
@@ -1488,7 +1516,7 @@ function draw(): void {
   ctx.translate(focus.x, focus.y)
   ctx.scale(z, z)
   ctx.translate(-focus.x, -focus.y)
-  ctx.drawImage(felt(hue), 0, 0)
+  ctx.drawImage(felt(hue), 0, 0, TABLE_W, TABLE_H)
   drawTable()
   ctx.restore()
   drawPopups()
@@ -1552,7 +1580,25 @@ function draw(): void {
   }
 }
 
+let frameTex: {res: number; canvas: HTMLCanvasElement} | null = null
 function drawFrame(): void {
+  if (!frameTex || frameTex.res !== RES) {
+    const c = document.createElement('canvas')
+    c.width = (TABLE_W + 40) * RES
+    c.height = (TABLE_H + 40) * RES
+    const g = c.getContext('2d')!
+    g.scale(RES, RES)
+    g.translate(20, 20)
+    const real = ctx
+    ctx = g
+    paintFrame()
+    ctx = real
+    frameTex = {res: RES, canvas: c}
+  }
+  ctx.drawImage(frameTex.canvas, -20, -20, TABLE_W + 40, TABLE_H + 40)
+}
+
+function paintFrame(): void {
   ctx.save()
   ctx.beginPath()
   ctx.roundRect(4, 4, TABLE_W - 8, TABLE_H - 8, 26)
@@ -2451,7 +2497,17 @@ function drawIntro(): void {
       {weight: '900'},
     )
   }
-  text('tap to start', 0, 92, 11, 'rgba(243,234,214,0.6)', {weight: '600'})
+  text(
+    `★ pocket   ★ par or better   ★ ${layout.gems.length ? 'every gem' : 'ace it'}`,
+    0,
+    82,
+    10,
+    '#ffd54a',
+    {
+      weight: '800',
+    },
+  )
+  text('tap to start', 0, 99, 10, 'rgba(243,234,214,0.6)', {weight: '600'})
   if (!save.seenThemes.includes(layout.theme) && layout.theme !== 'classic') {
     ctx.save()
     ctx.translate(118, -98)
